@@ -105,9 +105,19 @@ docker run -p 8080:80 ludo-web
 
 The API listens on port 8000 and the web server on port 80. On a container host such as Azure App Service, set the API's settings in the host's configuration and use `/health` as the API health check. Rebuild the web image whenever the API origin changes.
 
+### Publishing and deploying
+
+Pushes to `main` run the checks on that commit, then publish `ghcr.io/<owner>/<repo>/api` and `ghcr.io/<owner>/<repo>/web` (tagged `sha-<commit>` and `latest`), then deploy them once a reviewer approves the `production` environment ([`.github/workflows/release.yml`](.github/workflows/release.yml)). The deploy signs in to Azure with OpenID Connect, so no passwords or publish profiles are stored in GitHub.
+
+One-time setup:
+
+1. **Web apps.** Two Linux web apps running the published images: the API with `WEBSITES_PORT=8000` and its settings, the web client with `WEBSITES_PORT=80`. The GHCR packages must be public (or the apps need registry credentials).
+2. **Azure identity.** A user-assigned managed identity (or app registration) with a federated credential for GitHub Actions: issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the subject GitHub sends for the `production` environment (`repo:<owner>/<repo>:environment:production`, or with owner and repository IDs for newer repositories; the deploy log's sign-in step prints it). Grant it **Website Contributor** on the two web apps only.
+3. **GitHub.** An environment named `production` (add yourself as a required reviewer), and repository variables `LUDO_API_URL` (the public API origin, compiled into the web image), `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `AZURE_API_WEBAPP_NAME` and `AZURE_WEB_WEBAPP_NAME`. Without the Azure variables the workflow only publishes the images.
+
 ## Tests
 
-Use a dedicated test Postgres database as `DATABASE_URL`; the tests create the schema through the same automatic migrations, and the migration tests also create and drop temporary databases, so the user needs permission to create databases. Run `python -m pytest` inside `backend` with the development requirements installed, and `npm run lint && npm run build` inside `frontend`. The browser suite in `tests/` uses Python Playwright against both running services on their default local ports, with the API started with `LUDO_MAIL_DEV=1 LUDO_MAIL_DIR=/tmp/ludo-mail` so the tests can read emailed codes: install Chromium with `python -m playwright install chromium`, then run `python -m pytest tests/` from the repository root. GitHub Actions runs these checks on every push and pull request.
+Use a dedicated test Postgres database as `DATABASE_URL`; the tests create the schema through the same automatic migrations, and the migration tests also create and drop temporary databases, so the user needs permission to create databases. Run `python -m pytest` inside `backend` with the development requirements installed, and `npm run lint && npm run build` inside `frontend`. The browser suite in `tests/` uses Python Playwright against both running services on their default local ports, with the API started with `LUDO_MAIL_DEV=1 LUDO_MAIL_DIR=/tmp/ludo-mail` so the tests can read emailed codes: install Chromium with `python -m playwright install chromium`, then run `python -m pytest tests/` from the repository root. GitHub Actions runs these checks on every pull request and before every release.
 
 ## Existing SQLite matches
 

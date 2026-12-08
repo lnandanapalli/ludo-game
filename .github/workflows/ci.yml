@@ -1,5 +1,13 @@
 name: Ludo CI
-on: [push, pull_request]
+# Pull requests run these checks here. Pushes to main run them inside
+# release.yml, on the exact commit it is about to publish, so nothing is
+# published or deployed without them.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
 jobs:
   backend:
     services:
