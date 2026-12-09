@@ -129,6 +129,8 @@ class Setup(BaseModel):
     players: int = Field(ge=2, le=4)
     mode: Literal["local", "online"]
     auto_move: dict[Color, bool] = Field(default_factory=dict)
+    roll_seconds: int = Field(default=5, ge=3, le=60)
+    move_seconds: int = Field(default=15, ge=10, le=120)
 
 
 class JoinSetup(BaseModel):
@@ -173,8 +175,8 @@ def load(db, room, *, lock=False):
     return row, game, row["seats"]
 
 
-ROLL_SECONDS = 5       # Time to roll before the server rolls for the seat.
-MOVE_SECONDS = 15      # Time to move before the server moves a random legal pawn.
+# Each room's creator sets how long a seat has to roll (game.roll_seconds) and to move
+# (game.move_seconds) before the server plays for it.
 OFFLINE_MOVE_SECONDS = 1  # An offline seat's move is made almost at once; its roll still waits.
 HEARTBEAT_SECONDS = 5  # How often a polling seat refreshes its last_seen time.
 OFFLINE_SECONDS = 15   # A seat without a heartbeat for this long shows as offline.
@@ -219,7 +221,8 @@ def snapshot(row, game, seats, key):
              and game.turn_started is not None and game.current not in game.computers)
     limit = turn_limit(game, now)
     private = {"computers": game.computers, "substitutes": game.substitutes} if host else {}
-    return dict(**game.view(), **private, can_end=host, room=row["id"], mode=row["mode"], revision=row["revision"],
+    timers = {"roll_seconds": game.roll_seconds, "move_seconds": game.move_seconds}
+    return dict(**game.view(), **private, **timers, can_end=host, room=row["id"], mode=row["mode"], revision=row["revision"],
                 seat=game.colors[seats.index(key)], joined=len(players), seated=players, ready=ready,
                 presence=presence(row, game, seats, now), turn_seconds=limit,
                 # May exceed turn_seconds while clients still animate the last roll or move.
@@ -228,9 +231,9 @@ def snapshot(row, game, seats, key):
 
 def turn_limit(game, now):
     if game.phase == "roll":
-        return ROLL_SECONDS
+        return game.roll_seconds
     offline = now - game.last_seen.get(game.current, now) >= OFFLINE_SECONDS
-    return OFFLINE_MOVE_SECONDS if offline else MOVE_SECONDS
+    return OFFLINE_MOVE_SECONDS if offline else game.move_seconds
 
 
 def start_timer(game, now, before):
@@ -243,9 +246,16 @@ def start_timer(game, now, before):
     move = game.last_move
     if move and move["roll"] != last_roll:
         settle += max(0.25, (len(move["path"]) - 1) * 0.165)  # Pawn hops.
+        if move.get("captured"):  # Captured pawns walk home after the capturing pawn lands.
+            settle += max(capture_travel(c["path"]) for c in move["captured"])
         if rolled and move["roll"] == game.roll_number:
             settle += 1.0  # Rolled number held before an automatic move.
     game.turn_started = now + settle
+
+
+def capture_travel(path):
+    """Seconds a captured pawn takes to walk back to its yard; mirrors captureDuration in Play.tsx."""
+    return min(2.4, max(0.4, (len(path) - 1) * 0.06))
 
 
 def save(db, room, game, *, seats=None, bump=True):
@@ -311,6 +321,7 @@ def create(setup: Setup, account: Annotated[int | None, Depends(optional_account
     game = Game.new(setup.players)
     if setup.mode == "online":
         game.substitutes = setup.substitutes
+        game.roll_seconds, game.move_seconds = setup.roll_seconds, setup.move_seconds
         game.last_seen[game.colors[0]] = time.time()
     else:
         game.started_at = time.time()

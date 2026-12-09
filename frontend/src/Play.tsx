@@ -29,30 +29,62 @@ function TimerRing({ timer }: { timer: { delay: number; remaining: number; total
 const presenceLabels = { offline: 'Offline', left: 'Left', computer: 'CPU' } as const
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const travelDuration = (path: [number, number][]) => reducedMotion() ? 0 : Math.max(250, (path.length - 1) * 165)
+// A captured pawn walks back faster than a move, so a long retreat never stalls the game.
+// Mirrors capture_travel in backend/app/main.py.
+const captureDuration = (path: [number, number][]) => reducedMotion() ? 0 : Math.min(2400, Math.max(400, (path.length - 1) * 60))
 
 // Starts from rest, picks up speed quickly, then slows gradually into the target square and stops
 // exactly on it, with no overshoot.
 const TRAVEL_EASING = 'cubic-bezier(0.3, 0, 0.15, 1)'
 
+type Move = NonNullable<Match['last_move']>
+/** A move being shown: first the moving pawn travels, then any pawns it captured walk back to their yards. */
+interface Travel { move: Move; before: Match['pawns']; after: Match['pawns']; die: number; delay: number; stage: 'move' | 'capture' }
+interface Mover { id: string; color: PawnColor; path: [number, number][]; duration: number; delay: number }
+
+function movers(travel: Travel): Mover[] {
+  const color = (id: string) => travel.before.find(p => p.id === id)?.color
+  if (travel.stage === 'move') {
+    const { pawn, path } = travel.move
+    return [{ id: pawn, color: color(pawn)!, path, duration: travelDuration(path), delay: travel.delay }]
+  }
+  return (travel.move.captured ?? []).flatMap(({ pawn, path }) => {
+    const owner = color(pawn)
+    return owner ? [{ id: pawn, color: owner, path, duration: captureDuration(path), delay: 0 }] : []
+  })
+}
+
 export default function Play({ session, leave, forget }: { session: Session; leave: () => void; forget: (message: string) => void }) {
   const [game, setGame] = useState<Match | null>(null)
-  const [travel, setTravel] = useState<{ move: NonNullable<Match['last_move']>; before: Match; die: number; delay: number } | null>(null)
-  const traveler = useRef<HTMLDivElement>(null)
+  const [travel, setTravel] = useState<Travel | null>(null)
+  const frame = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (!travel || !traveler.current) return
-    const path = travel.move.path
-    // Keyframes sit evenly on each square's centre; one easing over the whole path sets the speed.
-    const frames: Keyframe[] = path.map(([row, col], i) => ({
-      transform: `translate(${col * 100}%, ${row * 100}%)`, offset: i / (path.length - 1), easing: 'linear',
-    }))
-    const timing = { duration: travelDuration(path), delay: travel.delay, fill: 'both' as const }
-    const movement = traveler.current.animate(frames, { ...timing, easing: TRAVEL_EASING })
-    // The pawn lifts slightly while it travels and is set down gently as it arrives.
-    const icon = traveler.current.firstElementChild
-    const lift = icon?.animate([{ scale: 1 }, { scale: 1.12, offset: 0.15 }, { scale: 1.12, offset: 0.7 }, { scale: 1 }],
-      { ...timing, easing: 'ease-out' })
-    movement.onfinish = () => setTravel(null)
-    return () => { movement.cancel(); lift?.cancel() }
+    if (!travel || !frame.current) return
+    const animations: Animation[] = []
+    let pending = 0
+    for (const mover of movers(travel)) {
+      const element = frame.current.querySelector<HTMLElement>(`.traveling-pawn[data-pawn="${mover.id}"]`)
+      if (!element) continue
+      // Keyframes sit evenly on each square's centre; one easing over the whole path sets the speed.
+      const frames: Keyframe[] = mover.path.map(([row, col], i) => ({
+        transform: `translate(${col * 100}%, ${row * 100}%)`, offset: i / Math.max(1, mover.path.length - 1), easing: 'linear',
+      }))
+      const timing = { duration: mover.duration, delay: mover.delay, fill: 'both' as const }
+      const movement = element.animate(frames, { ...timing, easing: TRAVEL_EASING })
+      // The pawn lifts slightly while it travels and is set down gently as it arrives.
+      const icon = element.firstElementChild
+      const lift = icon?.animate([{ scale: 1 }, { scale: 1.12, offset: 0.15 }, { scale: 1.12, offset: 0.7 }, { scale: 1 }],
+        { ...timing, easing: 'ease-out' })
+      animations.push(movement, ...(lift ? [lift] : []))
+      pending += 1
+      movement.onfinish = () => { if (--pending === 0) finish() }
+    }
+    function finish() {
+      setTravel(t => t !== travel || !t ? t
+        : t.stage === 'move' && t.move.captured?.length ? { ...t, stage: 'capture' } : null)
+    }
+    if (!pending) finish()
+    return () => animations.forEach(a => a.cancel())
   }, [travel])
   // Chat and emotes (online rooms).
   const [events, setEvents] = useState<ChatEvent[]>([])
@@ -135,7 +167,7 @@ export default function Play({ session, leave, forget }: { session: Session; lea
       const rolledAndMoved = move.roll === next.roll_number && next.roll_number > old.roll_number
       const delay = rollDelay + (rolledAndMoved ? AUTO_MOVE_RESULT_HOLD_MS : 0)
       const travels = pawn?.row === row && pawn.col === col
-      setTravel(travels ? { move, before: old, die: next.die, delay } : null)
+      setTravel(travels ? { move, before: old.pawns, after: next.pawns, die: next.die, delay, stage: 'move' } : null)
       // Land the move's sound with the pawn rather than when the update arrives.
       if (travels) landing = (delay + travelDuration(move.path)) / 1000
     }
@@ -225,7 +257,10 @@ export default function Play({ session, leave, forget }: { session: Session; lea
   }
 
   const ownTurn = game?.mode === 'local' || game?.seat === game?.current
-  const active = travel?.before.pawns.find(p => p.id === travel.move.pawn)?.color ?? roller ?? game?.current
+  const active = travel?.before.find(p => p.id === travel.move.pawn)?.color ?? roller ?? game?.current
+  const moving = travel ? movers(travel) : []
+  const boardPawns = !travel ? game?.pawns ?? []
+    : (travel.stage === 'move' ? travel.before : travel.after).filter(p => !moving.some(m => m.id === p.id))
   return <div className="play-page" data-chat={online ? (chatOpen ? 'open' : 'closed') : undefined}><main className="match">
     <header><h1><Wordmark/></h1>{(!game || !game.ready || game.phase === 'won') && <button className="quiet" onClick={leave}>Back to lobby</button>}<div className="match-menu">
       <button type="button" className="quiet" aria-label="Game settings" popoverTarget="game-settings">•••</button>
@@ -255,7 +290,8 @@ export default function Play({ session, leave, forget }: { session: Session; lea
     </div></header>
     {error && <p role="alert">{error}</p>}
     {!game ? <p>Loading game…</p> : <>
-      {!game.ready && <p>Room <code>{game.room}</code> · {game.joined}/{game.colors.length} players</p>}
+      {!game.ready && <p>Room <code>{game.room}</code> · {game.joined}/{game.colors.length} players
+        {online && <> · {game.roll_seconds}s to roll · {game.move_seconds}s to move</>}</p>}
       {!game.ready && <label>Invite link<input readOnly value={location.origin + '/?room=' + game.room}
         onFocus={e => e.target.select()} /></label>}
       <div className="play-space"><div className="arena" data-count={game.colors.length}
@@ -279,13 +315,13 @@ export default function Play({ session, leave, forget }: { session: Session; lea
             {game.pawns.filter(p => p.color === color).map(p => <i key={p.id} data-home={p.step === 56}/>)}</span>
         </div>
       })}
-      <div className="board-frame"><Board pawns={travel ? travel.before.pawns.filter(p => p.id !== travel.move.pawn) : game.pawns} moves={!travel && ownTurn && !busy && !rolling
+      <div className="board-frame" ref={frame}><Board pawns={boardPawns} moves={!travel && ownTurn && !busy && !rolling
         ? new Map(game.legal.map(i => [game.current + '-' + (i + 1), () => act('move', i)]))
         : undefined} />
-        {travel && <div className="traveling-pawn" ref={traveler} aria-hidden="true"
-          style={{color: PAWN_COLOR_HEX[travel.before.pawns.find(p => p.id === travel.move.pawn)!.color]}}>
+        {moving.map(m => <div key={travel!.stage + m.id} className="traveling-pawn" data-pawn={m.id} aria-hidden="true"
+          style={{color: PAWN_COLOR_HEX[m.color]}}>
           <span className="pawn-icon" />
-        </div>}</div>
+        </div>)}</div>
       <div className="dice-dock controls" data-seat={active}>
         <button className="roll" aria-label="Roll die" title="Roll die"
           disabled={!!travel || !game.ready || !ownTurn || busy || rolling || game.phase !== 'roll'} onClick={() => { clickedAt.current = performance.now(); void act('roll') }}>

@@ -23,7 +23,7 @@ export default function Rules() {
     </ul>
     <h3>Online games</h3>
     <ul>
-      <li>You have <strong>5 seconds to roll</strong> (a ring drains around the die) and <strong>15 seconds to move</strong> (a ring drains around your portrait; it turns red and blinks in the last 5). When time runs out the game rolls, or moves a random pawn, for you.</li>
+      <li>The room creator sets the turn timers: by default you have <strong>5 seconds to roll</strong> (a ring drains around the die) and <strong>15 seconds to move</strong> (a ring drains around your portrait; it turns red and blinks in the last 5). When time runs out the game rolls, or moves a random pawn, for you.</li>
       <li>If your connection drops, the game keeps playing your turns. Reopen the game in the same browser and choose <em>Resume game</em>, or sign in on any device and resume from <em>Your online games</em>.</li>
       <li>After 5 minutes away, a computer takes over your seat if the room allows substitutes; otherwise you are removed. You can still return while a computer plays for you.</li>
       <li><em>Leave game</em> gives up your seat for good. When only one player remains, they win.</li>

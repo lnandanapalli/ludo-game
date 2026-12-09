@@ -44,7 +44,7 @@ Open http://localhost:5173. In Codespaces, run both servers in the same Codespac
 
 ### Online rooms
 
-A player has 5 seconds to roll, shown as a ring draining around the die, and 15 seconds to move, shown as a ring around their portrait that turns red and blinks, with the movable pawns, in the last 5 seconds. When a timer runs out the server rolls, or moves a random legal pawn, for that player. Each timer starts once the previous roll or move has finished animating.
+The room creator picks the turn timers when creating the room: 3–60 seconds to roll (default 5) and 10–120 seconds to move (default 15). The roll timer is shown as a ring draining around the die and the move timer as a ring around the player's portrait that turns red and blinks, with the movable pawns, in the last 5 seconds. When a timer runs out the server rolls, or moves a random legal pawn, for that player. Each timer starts once the previous roll or move, including any captured pawn walking back to its yard, has finished animating.
 
 The room's creator chooses whether computer substitutes are on (the default). Every player sees each seat's status:
 

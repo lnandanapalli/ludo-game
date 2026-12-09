@@ -75,6 +75,32 @@ def test_turn_timers_roll_then_move_for_a_slow_seat(client, monkeypatch):
     assert client.get(path, headers=headers).json()["message"].startswith("Time's up. Red moved pawn")
 
 
+def test_room_creator_sets_turn_timers(client, monkeypatch):
+    now = [1000]
+    monkeypatch.setattr("app.main.time", type("Clock", (), {"time": lambda: now[0]}))
+    monkeypatch.setattr("app.main.secrets.randbelow", lambda _: 5)
+    session = client.post("/rooms", json={"players": 2, "mode": "online",
+                                          "roll_seconds": 10, "move_seconds": 30}).json()
+    path = "/rooms/" + session["room"]
+    guest = client.post(path + "/join").json()
+    headers = {"Authorization": "Bearer " + guest["token"]}
+    host = {"Authorization": "Bearer " + session["token"]}
+    waiting = client.get(path, headers=headers).json()
+    assert waiting["turn_seconds"] == 10 and (waiting["roll_seconds"], waiting["move_seconds"]) == (10, 30)
+    now[0] += 9
+    client.get(path, headers=host)
+    assert client.get(path, headers=headers).json()["phase"] == "roll"
+    now[0] += 1
+    rolled = client.get(path, headers=headers).json()
+    assert rolled["message"] == "Time's up. Red rolled 6." and rolled["turn_seconds"] == 30
+    assert rolled["turn_remaining"] == pytest.approx(30.62)
+
+
+@pytest.mark.parametrize("timers", [{"roll_seconds": 2}, {"move_seconds": 9}, {"roll_seconds": 61}, {"move_seconds": 121}])
+def test_turn_timers_are_bounded(client, timers):
+    assert client.post("/rooms", json={"players": 2, "mode": "online", **timers}).status_code == 422
+
+
 def online_room(client, players, substitutes):
     host = client.post("/rooms", json={"players": players, "mode": "online", "substitutes": substitutes}).json()
     url = "/rooms/" + host["room"]
