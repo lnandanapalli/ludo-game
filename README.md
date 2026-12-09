@@ -82,6 +82,7 @@ Signing up is optional and needs a username, email address and password. The acc
 | `DATABASE_URL` | Backend | Postgres connection URI. Required. |
 | `LUDO_PROXY_HOPS` | Backend | Trusted proxies in front of the API (default 0; the Docker image sets 1). |
 | `LUDO_AUTO_MIGRATE` | Backend | `0` turns off applying `backend/migrations` at startup (default on). |
+| `LUDO_DB_KEEPALIVE` | Backend | Seconds between keep-alive reads of the database, so Supabase does not pause the project for inactivity (default 3600; `0` turns it off). |
 | `RESEND_API_KEY` | Backend | [Resend](https://resend.com) API key for sign-up and password-reset emails. Without it (and without `LUDO_MAIL_DEV`), account creation and password reset are unavailable. |
 | `LUDO_MAIL_FROM` | Backend | Sender, on a domain verified in Resend, e.g. `Ludo <no-reply@example.com>`. |
 | `LUDO_MAIL_DEV` | Backend | Development only: `1` prints emails instead of sending them; with `LUDO_MAIL_DIR`, also writes them there as JSON. Never set in production. |
