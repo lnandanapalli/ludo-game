@@ -1,5 +1,5 @@
 # Ludo web client: a Vite build served as static files by nginx on port 80.
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
