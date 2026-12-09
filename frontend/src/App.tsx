@@ -12,6 +12,9 @@ import Rules from './pages/Rules'
 import './App.css'
 
 const storageKey = 'ludo-seat'
+// Online turn timers the room creator can pick; the server accepts 3-60 s to roll and 10-120 s to move.
+const ROLL_CHOICES = [3, 5, 10, 15, 30, 60]
+const MOVE_CHOICES = [10, 15, 20, 30, 60, 120]
 const invite = new URLSearchParams(location.search).get('room') || ''
 
 function savedSeat(): Session | null {
@@ -37,6 +40,8 @@ export default function App() {
   const [preferences, setPreferences] = useState<Record<string, boolean>>({})
   const [guestAuto, setGuestAuto] = useState(true)
   const [substitutes, setSubstitutes] = useState(true)
+  const [rollSeconds, setRollSeconds] = useState(5)
+  const [moveSeconds, setMoveSeconds] = useState(15)
   const [mode, setMode] = useState<Match['mode']>(invite ? 'online' : session?.mode || 'local')
   const [preview, setPreview] = useState<Match | null>(null)
   const [players, setPlayers] = useState(2)
@@ -88,6 +93,7 @@ export default function App() {
         ? await request<Session>('/rooms/' + encodeURIComponent(code) + '/join', undefined, { profile: guestProfile, auto_move: guestAuto })
         : await request<Session>('/rooms', undefined, {
           mode, players, substitutes: mode === 'online' && substitutes,
+          ...mode === 'online' && { roll_seconds: rollSeconds, move_seconds: moveSeconds },
           profiles: Object.fromEntries(colors.map(c => [c, profileFor(c)])),
           auto_move: Object.fromEntries(colors.map(c => [c, preferences[c] ?? true])),
         })
@@ -153,6 +159,12 @@ export default function App() {
       {(mode === 'local' ? colors : ['red']).map(c => <ProfilePicker key={c} seat={c}
         autoMove={preferences[c] ?? true} onAutoMove={enabled => setPreferences({...preferences, [c]: enabled})}
         profile={profileFor(c)} change={profile => setProfiles({...profiles, [c]: profile})}/>)}
+      {mode === 'online' && <fieldset className="turn-timers"><legend>Turn timers</legend>
+        <label>Time to roll<select value={rollSeconds} onChange={e => setRollSeconds(Number(e.target.value))}>
+          {ROLL_CHOICES.map(n => <option key={n} value={n}>{n} seconds</option>)}</select></label>
+        <label>Time to move<select value={moveSeconds} onChange={e => setMoveSeconds(Number(e.target.value))}>
+          {MOVE_CHOICES.map(n => <option key={n} value={n}>{n} seconds</option>)}</select></label>
+      </fieldset>}
       {mode === 'online' && <label className="preference">Computer substitutes after 5 minutes offline
         <input type="checkbox" checked={substitutes} onChange={e => setSubstitutes(e.target.checked)} /></label>}
       <SoundToggle/>

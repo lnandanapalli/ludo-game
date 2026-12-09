@@ -101,3 +101,14 @@ def test_move_path_follows_each_square_through_home_turn():
     game.roll(6)
     game.move(0)
     assert game.view()["last_move"]["path"] == [position("red", 0, i) for i in range(50, 57)]
+
+
+def test_capture_records_the_path_back_to_the_yard():
+    g = Game.new(2)
+    g.pieces["red"][0] = 29
+    g.pieces["yellow"][1] = 4  # Yellow's start is red's step 26, so yellow step 4 is red step 30.
+    g.roll(1)
+    g.move(0)
+    (captured,) = g.view()["last_move"]["captured"]
+    assert captured["pawn"] == "yellow-2"
+    assert captured["path"] == [position("yellow", 1, s) for s in (4, 3, 2, 1, 0, -1)]

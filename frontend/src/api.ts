@@ -3,7 +3,11 @@ import type { Pawn, PawnColor } from './types'
 export interface Session { room: string; token: string; mode?: Match['mode'] }
 export interface Profile { name: string; avatar: string }
 export interface Match {
-  last_move?: { roll: number; pawn: string; path: [number, number][] } | null
+  last_move?: {
+    roll: number; pawn: string; path: [number, number][]
+    /** Pawns this move sent home, each with its path back to the yard. */
+    captured?: { pawn: string; path: [number, number][] }[]
+  } | null
   started_at?: number | null
   can_end: boolean
   substitutes?: boolean
@@ -29,6 +33,9 @@ export interface Match {
   pawns: (Pawn & { step: number })[]
   presence: Partial<Record<PawnColor, 'online' | 'offline' | 'left' | 'computer'>>
   turn_seconds: number
+  /** The room creator's turn timers (online rooms). */
+  roll_seconds: number
+  move_seconds: number
   turn_remaining: number | null
   /** Chat and emotes newer than the poll's events_after (online rooms only). */
   events?: ChatEvent[]

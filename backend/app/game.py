@@ -51,6 +51,8 @@ class Game:
     turn_started: float | None = None
     quit: list[str] = field(default_factory=list)  # Chose Leave game; never returns to the seat.
     out: list[str] = field(default_factory=list)   # Removed from play; turns skip these colors.
+    roll_seconds: int = 5   # Online turn timers, chosen by the room creator.
+    move_seconds: int = 15
 
     @classmethod
     def new(cls, count):
@@ -130,6 +132,9 @@ class Game:
                     if 0 <= step <= 50 and position(other, i, step) == destination:
                         self.pieces[other][i] = -1
                         captured += 1
+                        # Walk the captured pawn back along the track to its start, then into its yard.
+                        self.last_move.setdefault("captured", []).append(dict(
+                            pawn=f"{other}-{i+1}", path=[position(other, i, s) for s in range(step, -2, -1)]))
         self.message = f"{color.title()} moved pawn {pawn + 1}."
         if captured:
             self.message += f" Captured {captured}."
