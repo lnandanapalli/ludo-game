@@ -1,5 +1,7 @@
 """HTTP API for local matches and invite-only online rooms."""
+import asyncio
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -80,11 +82,33 @@ async def too_many(send, wait):
                     [(b"retry-after", str(wait).encode())])
 
 
+log = logging.getLogger("ludo")
+
+
+def ping_database():
+    """Read a real table so hosted databases (Supabase pauses idle free projects) see activity."""
+    with database() as db:
+        db.execute("SELECT id FROM ludo.rooms LIMIT 1").fetchone()
+
+
+async def keep_database_awake(every):
+    while True:
+        await asyncio.sleep(every)
+        try:
+            await run_in_threadpool(ping_database)
+        except Exception as error:  # Never let a failed ping stop the loop or the API.
+            log.warning("Database keep-alive ping failed: %s", error)
+
+
 @asynccontextmanager
 async def lifespan(_):
     # Bring the database schema up to date before serving any request.
     await run_in_threadpool(migrate)
+    every = float(os.getenv("LUDO_DB_KEEPALIVE", "3600"))
+    pinger = asyncio.create_task(keep_database_awake(every)) if every > 0 else None
     yield
+    if pinger:
+        pinger.cancel()
 
 
 app = FastAPI(title="Ludo", lifespan=lifespan)
